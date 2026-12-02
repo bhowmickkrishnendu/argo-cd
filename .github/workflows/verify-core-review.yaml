@@ -1,0 +1,188 @@
+name: Verify core kubeconfig review updates
+'on':
+  push:
+    branches:
+    - verify/core-kubeconfig-december-review
+  workflow_dispatch: {}
+permissions:
+  contents: read
+env:
+  GOLANG_VERSION: 1.27.4
+  STEP_SECURITY_HARDEN_RUNNER: ${{ vars.disable_harden_runner }}
+jobs:
+  codegen:
+    name: Regenerate all code and CLI documentation
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Harden the runner (Audit all outbound calls)
+      if: ${{ vars.disable_harden_runner != 'true' }}
+      uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c
+      with:
+        egress-policy: audit
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Setup Golang
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: ${{ env.GOLANG_VERSION }}
+        cache: false
+    - name: Restore go build and module cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: '~/.cache/go-build
+
+          ~/go/pkg/mod
+
+          '
+        key: ${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-${{ hashFiles('go.sum',
+          'gitops-engine/go.sum') }}
+        restore-keys: '${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-
+
+          '
+    - name: Create symlink in GOPATH
+      run: 'mkdir -p ~/go/src/github.com/argoproj
+
+        cp -a ../${GITHUB_EVENT_REPOSITORY_NAME} ~/go/src/github.com/argoproj
+
+        '
+      env:
+        GITHUB_EVENT_REPOSITORY_NAME: ${{ github.event.repository.name }}
+    - name: Add ~/go/bin to PATH
+      run: 'echo "/home/runner/go/bin" >> $GITHUB_PATH
+
+        '
+    - name: Add /usr/local/bin to PATH
+      run: 'echo "/usr/local/bin" >> $GITHUB_PATH
+
+        '
+    - name: Download dependencies
+      run: 'go mod download
+
+        '
+      working-directory: /home/runner/go/src/github.com/argoproj/${{ github.event.repository.name
+        }}
+    - name: Install toolchain for codegen
+      run: 'make install-codegen-tools-local
+
+        make install-go-tools-local
+
+        '
+      working-directory: /home/runner/go/src/github.com/argoproj/${{ github.event.repository.name
+        }}
+    - name: Add dist to PATH
+      run: 'echo "/home/runner/work/argo-cd/argo-cd/dist" >> $GITHUB_PATH
+
+        '
+    - name: Run codegen
+      run: 'set -x
+
+        GOPATH=$(go env GOPATH)
+
+        export GOPATH
+
+        git checkout -- go.mod go.sum
+
+        make codegen-local
+
+        '
+      working-directory: /home/runner/go/src/github.com/argoproj/${{ github.event.repository.name
+        }}
+    - name: Check nothing has changed
+      run: 'git diff --binary -- . '':!go.sum'' '':!go.mod'' '':!assets/swagger.json''
+        > codegen.patch
+
+        git diff --stat
+
+        '
+      working-directory: /home/runner/go/src/github.com/argoproj/${{ github.event.repository.name
+        }}
+    - name: Upload generated changes
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: core-codegen-patch
+        path: /home/runner/go/src/github.com/argoproj/argo-cd/codegen.patch
+        retention-days: 7
+    timeout-minutes: 60
+  lint-go:
+    permissions:
+      contents: read
+      pull-requests: read
+    name: Lint Go code
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Harden the runner (Audit all outbound calls)
+      if: ${{ vars.disable_harden_runner != 'true' }}
+      uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c
+      with:
+        egress-policy: audit
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Setup Golang
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: ${{ env.GOLANG_VERSION }}
+        cache: false
+    - name: Restore go build and module cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: '~/.cache/go-build
+
+          ~/go/pkg/mod
+
+          '
+        key: ${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-${{ hashFiles('go.sum',
+          'gitops-engine/go.sum') }}
+        restore-keys: '${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-
+
+          '
+    - name: Run golangci-lint
+      uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+      with:
+        version: v2.15.0
+        args: --verbose
+    timeout-minutes: 60
+  regressions:
+    name: Core CLI regressions and executable checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - name: Harden the runner (Audit all outbound calls)
+      if: ${{ vars.disable_harden_runner != 'true' }}
+      uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c
+      with:
+        egress-policy: audit
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Setup Golang
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: ${{ env.GOLANG_VERSION }}
+        cache: false
+    - name: Restore go build and module cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: '~/.cache/go-build
+
+          ~/go/pkg/mod
+
+          '
+        key: ${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-${{ hashFiles('go.sum',
+          'gitops-engine/go.sum') }}
+        restore-keys: '${{ runner.os }}-go-build-v2-${{ env.GOLANG_VERSION }}-
+
+          '
+    - name: Run core CLI regression packages
+      run: go test ./cmd/argocd/commands ./cmd/argocd/commands/admin ./cmd/argocd/commands/headless
+        ./cmd/argocd/commands/initialize -count=1
+    - name: Build CLI
+      run: make cli-local
+    - name: Run CLI process regression
+      working-directory: test/e2e
+      run: go test cli_core_test.go -run '^TestCliCoreKubeConfigPersistence$' -count=1
+        -timeout 2m -v
