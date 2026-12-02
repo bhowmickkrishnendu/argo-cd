@@ -120,12 +120,14 @@ only applies in core mode, selected by `--core` or a saved core context.
 To select a saved kubeconfig path, the CLI must read and resolve the Argo CD
 configuration, even when `--core` is set. An unreadable configuration or an
 invalid Argo CD context returns an error instead of falling back to a different
-Kubernetes configuration. To use a file independently of the Argo CD configuration,
-provide both flags explicitly:
+Kubernetes configuration. To select the file explicitly, provide both flags:
 
 ```bash
 argocd app list --core --kubeconfig /etc/rancher/k3s/k3s.yaml
 ```
+
+This skips saved-path lookup. Errors in an existing Argo CD configuration can
+still be reported when the API client is initialized.
 
 For `argocd cluster add`, `--kubeconfig` selects the cluster being registered.
 The core-mode management cluster continues to use the saved Argo CD context path or the normal Kubernetes defaults.
